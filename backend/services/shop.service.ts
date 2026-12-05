@@ -1288,7 +1288,18 @@ export const shopService = {
     );
     for (const row of rows) {
       if (isThaiRow(row.purity, row.item_type)) {
-        const grams = num(row.thai_weight_unit);
+        const kyatToGrams = Number(settings.kyat_to_grams) > 0 ? Number(settings.kyat_to_grams) : KYAT_TO_GRAMS;
+        const grams =
+          num(row.thai_weight_unit) > 0
+            ? num(row.thai_weight_unit)
+            : kpyToGrams(
+                {
+                  kyat: num(row.net_weight_kyat || row.weight_kyat),
+                  pae: num(row.net_weight_pae || row.weight_pae),
+                  yway: num(row.net_weight_yway || row.weight_yway),
+                },
+                kyatToGrams
+              );
         if (grams > 0) {
           const itemRate = num(row.baht_mmk_rate) > 0 ? num(row.baht_mmk_rate) : bahtMmkRate;
           const craftFeeBaht =
@@ -1484,30 +1495,61 @@ export const shopService = {
           }
         : calculateNetFromParts(gross, gemstone, totalDedPae, totalDedYway);
 
-    const prices = await this.listPrices();
+    const [prices, settings] = await Promise.all([
+      this.listPrices(),
+      this.getShopSettings(),
+    ]);
     const pure16 = prices.find((p) => p.gold_type === 'MEELIN')?.price_per_kyat || 5750000;
     const purity = String(data.purity || 'MEELIN');
     const itemType = String(data.item_type ?? 'MYANMAR_GOLD');
-    const craftTotal =
-      num(data.craftsmanship_fee) + num(data.craftsmanship_profit_fee);
-    const stoneTotal = num(data.stone_price) + num(data.stone_profit_price);
-    const thaiUnit = data.thai_weight_unit != null ? num(data.thai_weight_unit) : null;
-    const estimated =
-      data.selling_price_estimated != null && num(data.selling_price_estimated) > 0
-        ? num(data.selling_price_estimated)
-        : estimateSellingPrice({
-            purity,
-            itemType,
-            netWeight: net,
-            thaiWeightUnit: thaiUnit,
-            craftsmanshipFee: craftTotal,
-            stonePrice: stoneTotal,
-            pricePerKyat16Pe: pure16,
-            specificSellPrice: this.getLivePriceForPurity(prices, purity),
-            thaiRatePerKyat: this.getLivePriceForPurity(prices, 'THAI_GOLD'),
-          });
-
     const isThai = isThaiPurityCode(purity, itemType);
+    const thaiUnit = data.thai_weight_unit != null ? num(data.thai_weight_unit) : null;
+    const liveThaiBahtRate = Number(settings.thai_gold_baht) > 0 ? Number(settings.thai_gold_baht) : 65000;
+    const liveBahtMmkRate = Number(settings.baht_mmk_rate) > 0 ? Number(settings.baht_mmk_rate) : 100000 / 765;
+
+    let craftFee = num(data.craftsmanship_fee);
+    let craftProfitFee = num(data.craftsmanship_profit_fee);
+    let craftFeeBaht = num(data.craftsmanship_fee_baht);
+    let craftProfitFeeBaht = num(data.craftsmanship_profit_fee_baht);
+    let sellingPriceBaht = num(data.selling_price_baht);
+    let bahtMmkRateVal: number | null =
+      data.baht_mmk_rate != null ? num(data.baht_mmk_rate) : null;
+    let thaiGoldBahtSnap: number | null =
+      data.thai_gold_baht_snapshot != null ? num(data.thai_gold_baht_snapshot) : null;
+
+    const stoneTotal = num(data.stone_price) + num(data.stone_profit_price);
+    let estimated: number;
+
+    if (isThai && thaiUnit && thaiUnit > 0) {
+      const thaiCalc = calculateThaiGoldPrice(
+        thaiUnit,
+        liveThaiBahtRate,
+        craftFeeBaht + craftProfitFeeBaht
+      );
+      sellingPriceBaht = thaiCalc.totalPrice;
+      craftFee = Math.round(craftFeeBaht * liveBahtMmkRate);
+      craftProfitFee = Math.round(craftProfitFeeBaht * liveBahtMmkRate);
+      estimated = Math.round(sellingPriceBaht * liveBahtMmkRate);
+      bahtMmkRateVal = liveBahtMmkRate;
+      thaiGoldBahtSnap = liveThaiBahtRate;
+    } else {
+      const craftTotal = craftFee + craftProfitFee;
+      estimated =
+        data.selling_price_estimated != null && num(data.selling_price_estimated) > 0
+          ? num(data.selling_price_estimated)
+          : estimateSellingPrice({
+              purity,
+              itemType,
+              netWeight: net,
+              thaiWeightUnit: thaiUnit,
+              craftsmanshipFee: craftTotal,
+              stonePrice: stoneTotal,
+              pricePerKyat16Pe: pure16,
+              specificSellPrice: this.getLivePriceForPurity(prices, purity),
+              thaiRatePerKyat: this.getLivePriceForPurity(prices, 'THAI_GOLD'),
+            });
+    }
+
     const quantity = isThai
       ? Math.max(1, Math.min(500, Math.floor(num(data.quantity) || 1)))
       : 1;
@@ -1552,17 +1594,16 @@ export const shopService = {
       purity,
       item_type: itemType,
       thai_weight_unit: thaiUnit,
-      craftsmanship_fee: num(data.craftsmanship_fee),
-      craftsmanship_profit_fee: num(data.craftsmanship_profit_fee),
+      craftsmanship_fee: craftFee,
+      craftsmanship_profit_fee: craftProfitFee,
       stone_price: num(data.stone_price),
       stone_profit_price: num(data.stone_profit_price),
       selling_price_estimated: estimated,
-      craftsmanship_fee_baht: num(data.craftsmanship_fee_baht),
-      craftsmanship_profit_fee_baht: num(data.craftsmanship_profit_fee_baht),
-      selling_price_baht: num(data.selling_price_baht),
-      baht_mmk_rate: data.baht_mmk_rate != null ? num(data.baht_mmk_rate) : null,
-      thai_gold_baht_snapshot:
-        data.thai_gold_baht_snapshot != null ? num(data.thai_gold_baht_snapshot) : null,
+      craftsmanship_fee_baht: craftFeeBaht,
+      craftsmanship_profit_fee_baht: craftProfitFeeBaht,
+      selling_price_baht: sellingPriceBaht,
+      baht_mmk_rate: bahtMmkRateVal,
+      thai_gold_baht_snapshot: thaiGoldBahtSnap,
       status: data.status ?? 'IN_STOCK',
       image_url: data.image_url ?? null,
     };
@@ -1758,6 +1799,25 @@ export const shopService = {
       byTxn.set(item.transaction_id, list);
     }
     return txns.map((t) => mapTxn(t, byTxn.get(t.id) ?? []));
+  },
+
+  /** Load one voucher + line items (avoid listTransactions after create). */
+  async getTransactionById(id: string | number) {
+    const txnId = typeof id === 'number' ? id : parseId(id);
+    const pool = getPool();
+    const [txns] = await pool.query<RowDataPacket[]>(
+      `SELECT * FROM transactions WHERE id = :id LIMIT 1`,
+      { id: txnId }
+    );
+    if (!txns[0]) return null;
+    const [items] = await pool.query<RowDataPacket[]>(
+      `SELECT * FROM transaction_items WHERE transaction_id = :id`,
+      { id: txnId }
+    );
+    return mapTxn(
+      txns[0],
+      items.map((item) => mapTxnItem(item))
+    );
   },
 
   async createTransaction(data: Record<string, unknown>) {
@@ -2170,8 +2230,7 @@ export const shopService = {
       }
 
       await conn.commit();
-      const list = await this.listTransactions();
-      const created = list.find((t) => t.id === strId(txnId));
+      const created = await this.getTransactionById(txnId);
       if (!created) throw new HttpError(500, 'Failed to load created transaction');
       return created;
     } catch (err) {

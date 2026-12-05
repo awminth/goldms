@@ -520,7 +520,7 @@ export const GoldShopProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const updateShopSettings = async (data: Partial<ShopSettings>) => {
     const next = await api.updateSettings(data);
     setShopSettings(next);
-    cacheInvalidate('bootstrap');
+    await invalidateAndRefresh();
   };
 
   const addInventoryItem = async (

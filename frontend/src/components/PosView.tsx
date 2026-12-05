@@ -728,31 +728,6 @@ export const PosView: React.FC<Props> = ({ mode }) => {
 
   const removeCartItem = (id: string) => setCartItems(cartItems.filter((i) => i.id !== id));
 
-  const updateCartLine = (
-    id: string,
-    patch: Partial<Pick<TransactionItem, 'gold_amount' | 'craftsmanship_fee' | 'stone_price'>>
-  ) => {
-    setCartItems((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const next = { ...item, ...patch };
-        const gold = Number(next.gold_amount || 0);
-        const craft = Number(next.craftsmanship_fee || 0);
-        if (isThaiItem(next)) {
-          // ထိုင်းရွှေ — ရွှေချိန်တန်ဖိုး + လက်ခ သာ
-          next.stone_price = 0;
-          next.wastage_amount = 0;
-          next.subtotal = Math.max(0, gold + craft);
-        } else {
-          // အလျော့တွက် is already in net-weight gold; show inventory value only — do not subtract again
-          const stone = Number(next.stone_price || 0);
-          next.subtotal = Math.max(0, gold + craft + stone);
-        }
-        return next;
-      })
-    );
-  };
-
   const totalGoldAmount = cartItems.reduce((sum, i) => sum + Number(i.gold_amount || 0), 0);
   const totalCraftsmanshipCart = cartItems.reduce((sum, i) => sum + i.craftsmanship_fee, 0);
   const totalStoneCart = cartItems.reduce((sum, i) => sum + Number(i.stone_price || 0), 0);
@@ -777,6 +752,22 @@ export const PosView: React.FC<Props> = ({ mode }) => {
   const totalCartGrams = cartItems.reduce((sum, i) => {
     if (i.item_type === 'THAI_GOLD' && i.thai_weight_unit) return sum + Number(i.thai_weight_unit);
     return sum + kpyToGrams(i.net_weight, kyatToGrams);
+  }, 0);
+  const totalGemGrams = cartItems.reduce((sum, i) => {
+    if (isThaiItem(i)) return sum;
+    const gem = i.gemstone_weight || { kyat: 0, pae: 0, yway: 0 };
+    return sum + kpyToGrams(gem, kyatToGrams);
+  }, 0);
+  /** အလျော့တွက် weight in ရွေး (not grams): Net − (Gross − Gem) */
+  const totalWastageYway = cartItems.reduce((sum, i) => {
+    if (isThaiItem(i)) return sum;
+    const gross = i.weight || { kyat: 0, pae: 0, yway: 0 };
+    const gem = i.gemstone_weight || { kyat: 0, pae: 0, yway: 0 };
+    const net = i.net_weight || { kyat: 0, pae: 0, yway: 0 };
+    const wasteY =
+      kpyToYway(net.kyat, net.pae, net.yway) -
+      (kpyToYway(gross.kyat, gross.pae, gross.yway) - kpyToYway(gem.kyat, gem.pae, gem.yway));
+    return sum + (wasteY > 0 ? wasteY : 0);
   }, 0);
   const thaiQtyByGram = cartItems
     .filter((i) => i.item_type === 'THAI_GOLD')
@@ -2191,65 +2182,41 @@ export const PosView: React.FC<Props> = ({ mode }) => {
                 </div>
               )}
 
-              <div className="rounded-xl border border-gray-200 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-900 max-h-52 overflow-y-auto">
+              <div className="rounded-xl border border-gray-200 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-900 max-h-40 overflow-y-auto">
                 {cartItems.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-gray-400 px-3">
+                  <div className="py-6 text-center text-xs text-gray-400 px-3">
                     {language === 'MM'
                       ? 'ဘယ်ဘက်မှ စတော့ပစ္စည်း ရွေးထည့်ပါ'
                       : 'Select stock items from the left'}
                   </div>
                 ) : (
                   cartItems.map((item) => (
-                    <div key={item.id} className="px-3 py-2.5 space-y-1.5 text-xs border-b border-gray-100 dark:border-gray-900 last:border-0">
-                      <div className="flex items-start gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold text-gray-900 dark:text-white">{item.item_name}</div>
-                          <div className="text-[11px] text-gray-500 mt-0.5">
-                            {item.item_type === 'THAI_GOLD' && item.thai_weight_unit
-                              ? `${item.thai_weight_unit} g`
-                              : formatKPYMyanmar(item.net_weight)}{' '}
-                            · {item.item_type === 'THAI_GOLD' ? 'Thai' : 'MM'}
-                          </div>
+                    <div
+                      key={item.id}
+                      className="px-3 py-2 flex items-center gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-gray-900 dark:text-white truncate">
+                          {item.item_name}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => removeCartItem(item.id)}
-                          className="text-gray-400 hover:text-rose-600 shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="text-[11px] text-gray-500">
+                          {item.item_type === 'THAI_GOLD' && item.thai_weight_unit
+                            ? `${Number(item.thai_weight_unit).toFixed(3)} g`
+                            : `${kpyToGrams(item.net_weight, kyatToGrams).toFixed(3)} g`}
+                          {' · '}
+                          {item.item_type === 'THAI_GOLD' ? 'Thai' : 'MM'}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <div>
-                          <label className="text-[10px] text-gray-400">ရွှေချိန်တန်ဖိုး</label>
-                          <NumberInput
-                            value={Number(item.gold_amount || 0)}
-                            onChange={(v) => updateCartLine(item.id, { gold_amount: v })}
-                            className="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#121212]"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-gray-400">လက်ခ</label>
-                          <NumberInput
-                            value={Number(item.craftsmanship_fee || 0)}
-                            onChange={(v) => updateCartLine(item.id, { craftsmanship_fee: v })}
-                            className="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#121212]"
-                          />
-                        </div>
-                        {!isThaiItem(item) && (
-                          <div>
-                            <label className="text-[10px] text-gray-400">ကျောက်ဖိုး</label>
-                            <NumberInput
-                              value={Number(item.stone_price || 0)}
-                              onChange={(v) => updateCartLine(item.id, { stone_price: v })}
-                              className="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#121212]"
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <div className="text-right font-mono font-bold text-gray-900 dark:text-amber-300">
+                      <div className="font-mono font-bold text-gray-900 dark:text-amber-300 shrink-0">
                         {formatSaleMoney(item.subtotal)}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => removeCartItem(item.id)}
+                        className="text-gray-400 hover:text-rose-600 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   ))
                 )}
@@ -2279,27 +2246,59 @@ export const PosView: React.FC<Props> = ({ mode }) => {
                   <table className="w-full text-[11px]">
                     <thead>
                       <tr className="bg-[#FAF8F2] dark:bg-[#1E1B15] text-gray-600 dark:text-gray-300">
-                        <th className="text-left px-2 py-1.5 font-semibold">{language === 'MM' ? 'အကြောင်းအရာ' : 'Line'}</th>
-                        <th className="text-right px-2 py-1.5 font-semibold">{language === 'MM' ? 'သင့်ငွေ' : 'Amount'}</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">
+                          {language === 'MM' ? 'အကြောင်းအရာ' : 'Line'}
+                        </th>
+                        <th className="text-right px-2 py-1.5 font-semibold">
+                          {language === 'MM' ? 'gramချိန်' : 'Weight'}
+                        </th>
+                        <th className="text-right px-2 py-1.5 font-semibold">
+                          {language === 'MM' ? 'သင့်ငွေ' : 'Amount'}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 dark:divide-gray-900">
                       <tr>
-                        <td className="px-2 py-1.5 text-gray-600">{language === 'MM' ? 'ရွှေချိန်တန်ဖိုး' : 'Gold value'}</td>
-                        <td className="px-2 py-1.5 text-right font-mono font-bold">{formatSaleMoney(totalGoldAmount)}</td>
+                        <td className="px-2 py-1.5 text-gray-600">
+                          {language === 'MM' ? 'ရွှေချိန်တန်ဖိုး' : 'Gold value'}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-gray-700 dark:text-gray-200">
+                          {totalCartGrams.toFixed(3)} g
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono font-bold">
+                          {formatSaleMoney(totalGoldAmount)}
+                        </td>
                       </tr>
                       <tr>
-                        <td className="px-2 py-1.5 text-gray-600">{language === 'MM' ? 'လက်ခ' : 'Craft fee'}</td>
-                        <td className="px-2 py-1.5 text-right font-mono font-bold">{formatSaleMoney(totalCraftsmanshipCart)}</td>
+                        <td className="px-2 py-1.5 text-gray-600">
+                          {language === 'MM' ? 'လက်ခ' : 'Craft fee'}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-gray-400">—</td>
+                        <td className="px-2 py-1.5 text-right font-mono font-bold">
+                          {formatSaleMoney(totalCraftsmanshipCart)}
+                        </td>
                       </tr>
                       {!thaiSaleMode && (
                         <>
                           <tr>
-                            <td className="px-2 py-1.5 text-gray-600">{language === 'MM' ? 'ကျောက်ဖိုး' : 'Stone price'}</td>
-                            <td className="px-2 py-1.5 text-right font-mono font-bold">{formatSaleMoney(totalStoneCart)}</td>
+                            <td className="px-2 py-1.5 text-gray-600">
+                              {language === 'MM' ? 'ကျောက်ဖိုး' : 'Stone price'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-gray-700 dark:text-gray-200">
+                              {totalGemGrams.toFixed(3)} g
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono font-bold">
+                              {formatSaleMoney(totalStoneCart)}
+                            </td>
                           </tr>
                           <tr>
-                            <td className="px-2 py-1.5 text-gray-600">{language === 'MM' ? 'အလျော့တွက်' : 'Wastage'}</td>
+                            <td className="px-2 py-1.5 text-gray-600">
+                              {language === 'MM' ? 'အလျော့တွက်' : 'Wastage'}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-gray-700 dark:text-gray-200">
+                              {totalWastageYway.toFixed(2)}{' '}
+                              {language === 'MM' ? 'ရွေး' : 'yway'}
+                            </td>
                             <td className="px-2 py-1.5 text-right font-mono font-bold">
                               {formatSaleMoney(totalWastageCart)}
                             </td>
@@ -2307,7 +2306,10 @@ export const PosView: React.FC<Props> = ({ mode }) => {
                         </>
                       )}
                       <tr>
-                        <td className="px-2 py-1.5 text-gray-600">{language === 'MM' ? 'လျော့ငွေ' : 'Discount'}</td>
+                        <td className="px-2 py-1.5 text-gray-600">
+                          {language === 'MM' ? 'လျော့ငွေ' : 'Discount'}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-gray-400">—</td>
                         <td className="px-2 py-1.5 text-right">
                           <NumberInput
                             min={0}
@@ -2321,6 +2323,9 @@ export const PosView: React.FC<Props> = ({ mode }) => {
                       <tr className="bg-amber-50/60 dark:bg-amber-950/20">
                         <td className="px-2 py-2 font-extrabold text-gray-900 dark:text-amber-300">
                           {language === 'MM' ? 'ကျသင့်ငွေ' : 'Net payable'}
+                        </td>
+                        <td className="px-2 py-2 text-right font-mono font-extrabold text-gray-900 dark:text-amber-300">
+                          {totalCartGrams.toFixed(3)} g
                         </td>
                         <td className="px-2 py-2 text-right font-mono font-extrabold text-gray-900 dark:text-amber-300">
                           {formatSaleMoney(totalSaleAmount)}

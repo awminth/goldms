@@ -200,8 +200,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   // Movement summary date range (default: today → today)
   const [summaryFrom, setSummaryFrom] = useState(() => todayISO());
   const [summaryTo, setSummaryTo] = useState(() => todayISO());
-  const summaryTableRef = useRef<HTMLTableElement>(null);
-  const [summaryVLines, setSummaryVLines] = useState<number[]>([]);
+  const myanmarSummaryTableRef = useRef<HTMLTableElement>(null);
+  const thaiSummaryTableRef = useRef<HTMLTableElement>(null);
+  const [myanmarSummaryVLines, setMyanmarSummaryVLines] = useState<number[]>([]);
+  const [thaiSummaryVLines, setThaiSummaryVLines] = useState<number[]>([]);
 
   const inventoryItemWeights = (
     item: InventoryItem
@@ -569,25 +571,82 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     kyatToGrams,
   ]);
 
-  /** Continuous vertical lines: ရွှေအမျိုးအစား → ကာလစုစုပေါင်း (full table height). */
-  useLayoutEffect(() => {
-    const table = summaryTableRef.current;
-    if (!table) return;
+  const inventorySummaryByOrigin = useMemo(() => {
+    type Row = (typeof inventoryDateSummary.rows)[number];
+    const emptyTotals = {
+      openingCount: 0,
+      openingGrossGrams: 0,
+      openingGemGrams: 0,
+      inCount: 0,
+      inGrossGrams: 0,
+      inGemGrams: 0,
+      outCount: 0,
+      outGrossGrams: 0,
+      outGemGrams: 0,
+      balanceCount: 0,
+      balanceGrossGrams: 0,
+      balanceGemGrams: 0,
+    };
+    const sumRows = (rows: Row[]) =>
+      rows.reduce(
+        (acc, r) => {
+          acc.openingCount += r.openingCount;
+          acc.openingGrossGrams += r.openingGrossGrams;
+          acc.openingGemGrams += r.openingGemGrams;
+          acc.inCount += r.inCount;
+          acc.inGrossGrams += r.inGrossGrams;
+          acc.inGemGrams += r.inGemGrams;
+          acc.outCount += r.outCount;
+          acc.outGrossGrams += r.outGrossGrams;
+          acc.outGemGrams += r.outGemGrams;
+          acc.balanceCount += r.balanceCount;
+          acc.balanceGrossGrams += r.balanceGrossGrams;
+          acc.balanceGemGrams += r.balanceGemGrams;
+          return acc;
+        },
+        { ...emptyTotals }
+      );
 
-    const measure = () => {
-      const row =
-        table.querySelector('tbody tr') ||
-        table.querySelector('tfoot tr');
+    const myanmarRows = inventoryDateSummary.rows.filter((r) => !isThaiGoldClass(r.key));
+    const thaiRows = inventoryDateSummary.rows.filter((r) => isThaiGoldClass(r.key));
+    const roundTotals = (t: typeof emptyTotals) => ({
+      ...t,
+      openingGrossGrams: Number(t.openingGrossGrams.toFixed(3)),
+      openingGemGrams: Number(t.openingGemGrams.toFixed(3)),
+      inGrossGrams: Number(t.inGrossGrams.toFixed(3)),
+      inGemGrams: Number(t.inGemGrams.toFixed(3)),
+      outGrossGrams: Number(t.outGrossGrams.toFixed(3)),
+      outGemGrams: Number(t.outGemGrams.toFixed(3)),
+      balanceGrossGrams: Number(t.balanceGrossGrams.toFixed(3)),
+      balanceGemGrams: Number(t.balanceGemGrams.toFixed(3)),
+    });
+
+    return {
+      myanmar: { rows: myanmarRows, totals: roundTotals(sumRows(myanmarRows)) },
+      thai: { rows: thaiRows, totals: roundTotals(sumRows(thaiRows)) },
+    };
+  }, [inventoryDateSummary, isThaiGoldClass]);
+
+  /** Continuous vertical lines for Myanmar / Thai summary tables. */
+  useLayoutEffect(() => {
+    const measureOne = (
+      table: HTMLTableElement | null,
+      setLines: (xs: number[]) => void
+    ) => {
+      if (!table) {
+        setLines([]);
+        return;
+      }
+      const row = table.querySelector('tbody tr') || table.querySelector('tfoot tr');
       if (!row) {
-        setSummaryVLines([]);
+        setLines([]);
         return;
       }
       const cells = Array.from(row.querySelectorAll('th, td'));
       const isFooter = row.parentElement?.tagName === 'TFOOT';
-      // After: type | opening-gem | in-gem | out-gem (3 cols per group: Qty, အထည်ချိန်, ကျောက်ချိန်)
       const rightEdgeIndices = isFooter ? [0, 3, 6, 9] : [1, 4, 7, 10];
       const tableLeft = table.getBoundingClientRect().left;
-      setSummaryVLines(
+      setLines(
         rightEdgeIndices
           .map((i) => cells[i])
           .filter(Boolean)
@@ -595,15 +654,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       );
     };
 
+    const measure = () => {
+      measureOne(myanmarSummaryTableRef.current, setMyanmarSummaryVLines);
+      measureOne(thaiSummaryTableRef.current, setThaiSummaryVLines);
+    };
+
     measure();
     const ro = new ResizeObserver(measure);
-    ro.observe(table);
+    if (myanmarSummaryTableRef.current) ro.observe(myanmarSummaryTableRef.current);
+    if (thaiSummaryTableRef.current) ro.observe(thaiSummaryTableRef.current);
     window.addEventListener('resize', measure);
     return () => {
       ro.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [inventoryDateSummary.rows.length, language, section]);
+  }, [
+    inventorySummaryByOrigin.myanmar.rows.length,
+    inventorySummaryByOrigin.thai.rows.length,
+    language,
+    section,
+  ]);
 
   /** Myanmar: ရွှေတန်ဖိုး + စုစုပေါင်းလက်ခ + ကျောက်ဖိုးစုစုပေါင်း */
   const myanmarItemEstimatedValue = (item: InventoryItem): number => {
@@ -1749,16 +1819,239 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const myanmarInventoryColumns = useMemo<DataTableColumn<InventoryListRow>[]>(
     () => buildInventoryColumns(false),
-    [language, deleteInventoryItem, kyatToGrams, goldPrices, getLivePriceForPurity, dialog, masterCategories]
+    [language, deleteInventoryItem, kyatToGrams, goldPrices, getLivePriceForPurity, dialog, masterCategories, shopSettings, thaiBahtRate, sellRate]
   );
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const thaiInventoryColumns = useMemo<DataTableColumn<InventoryListRow>[]>(
     () => buildInventoryColumns(true),
-    [language, deleteInventoryItem, kyatToGrams, goldPrices, getLivePriceForPurity, dialog, masterCategories]
+    [language, deleteInventoryItem, kyatToGrams, goldPrices, getLivePriceForPurity, dialog, masterCategories, shopSettings, thaiBahtRate, sellRate]
   );
 
   if (section === 'summary') {
+    type SummaryRow = (typeof inventoryDateSummary.rows)[number];
+    type SummaryTotals = (typeof inventoryDateSummary.totals);
+    const pcs = language === 'MM' ? 'ခု' : 'pcs';
+
+    const renderOriginSummaryTable = (
+      title: string,
+      rows: SummaryRow[],
+      totals: SummaryTotals,
+      tableRef: React.RefObject<HTMLTableElement | null>,
+      vLines: number[]
+    ) => (
+      <div className="rounded-xl bg-gradient-to-br from-amber-50 via-orange-50 to-yellow-50 dark:from-amber-950/40 dark:via-orange-950/30 dark:to-yellow-950/20 border border-amber-200 dark:border-amber-800/50 overflow-hidden shadow-xs">
+        <div className="px-3 py-2.5 border-b border-amber-200/80 dark:border-amber-800/40 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-amber-100/50 dark:bg-amber-950/30">
+          <div className="flex items-center gap-2">
+            <Scale className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+            <span className="font-bold text-amber-950 dark:text-amber-100">{title}</span>
+            <span className="font-mono text-amber-700/70 dark:text-amber-300/70">
+              ({formatDate(inventoryDateSummary.from)} → {formatDate(inventoryDateSummary.to)})
+            </span>
+          </div>
+          <div className="font-mono text-amber-800 dark:text-amber-300 font-extrabold">
+            {language === 'MM' ? 'လက်ကျန်' : 'Balance'}: {totals.balanceCount} {pcs} ·{' '}
+            {language === 'MM' ? 'အထည်' : 'Gross'} {totals.balanceGrossGrams.toFixed(3)} g ·{' '}
+            {language === 'MM' ? 'ကျောက်' : 'Gem'} {totals.balanceGemGrams.toFixed(3)} g
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <div className="relative min-w-[1020px]">
+            {vLines.map((x) => (
+              <div
+                key={x}
+                aria-hidden
+                className="pointer-events-none absolute top-0 bottom-0 z-10 w-px bg-amber-500 dark:bg-amber-400"
+                style={{ left: x }}
+              />
+            ))}
+            <table
+              ref={tableRef}
+              className="w-full text-[11px] text-left border-collapse border border-amber-200 dark:border-amber-800/50"
+            >
+              <thead>
+                <tr className="bg-amber-100/70 dark:bg-amber-950/40 text-amber-900/80 dark:text-amber-200/80 border-b border-amber-200 dark:border-amber-800/40">
+                  <th className="px-2.5 py-2.5 font-bold w-10" rowSpan={2}>
+                    စဉ်
+                  </th>
+                  <th className="px-2.5 py-2.5 font-bold" rowSpan={2}>
+                    {language === 'MM' ? 'ရွှေအမျိုးအစား' : 'Gold Type'}
+                  </th>
+                  <th className="px-2.5 py-2 font-bold text-center" colSpan={3}>
+                    {language === 'MM' ? 'ဆိုင်ရှိ (မတိုင်မီ)' : 'Opening'}
+                  </th>
+                  <th
+                    className="px-2.5 py-2 font-bold text-center text-emerald-700 dark:text-emerald-400"
+                    colSpan={3}
+                  >
+                    {language === 'MM' ? 'အဝင်' : 'In'}
+                  </th>
+                  <th
+                    className="px-2.5 py-2 font-bold text-center text-rose-700 dark:text-rose-400"
+                    colSpan={3}
+                  >
+                    {language === 'MM' ? 'အထွက်' : 'Out'}
+                  </th>
+                  <th
+                    className="px-2.5 py-2 font-bold text-center text-amber-800 dark:text-amber-300"
+                    colSpan={3}
+                  >
+                    {language === 'MM' ? 'လက်ကျန်' : 'Balance'}
+                  </th>
+                </tr>
+                <tr className="bg-amber-100/50 dark:bg-amber-950/30 text-amber-900/70 dark:text-amber-200/70 border-b border-amber-200 dark:border-amber-800/40 whitespace-nowrap">
+                  <th className="px-2.5 py-1.5 font-bold text-right">
+                    {language === 'MM' ? 'အရေအတွက်' : 'Qty'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right">
+                    {language === 'MM' ? 'အထည်ချိန် (g)' : 'Gross (g)'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-purple-700 dark:text-purple-400">
+                    {language === 'MM' ? 'ကျောက်ချိန် (g)' : 'Gem (g)'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-emerald-700 dark:text-emerald-400">
+                    {language === 'MM' ? 'အရေအတွက်' : 'Qty'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-emerald-700 dark:text-emerald-400">
+                    {language === 'MM' ? 'အထည်ချိန် (g)' : 'Gross (g)'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-purple-700 dark:text-purple-400">
+                    {language === 'MM' ? 'ကျောက်ချိန် (g)' : 'Gem (g)'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-rose-700 dark:text-rose-400">
+                    {language === 'MM' ? 'အရေအတွက်' : 'Qty'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-rose-700 dark:text-rose-400">
+                    {language === 'MM' ? 'အထည်ချိန် (g)' : 'Gross (g)'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-purple-700 dark:text-purple-400">
+                    {language === 'MM' ? 'ကျောက်ချိန် (g)' : 'Gem (g)'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-amber-800 dark:text-amber-300">
+                    {language === 'MM' ? 'အရေအတွက်' : 'Qty'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-amber-800 dark:text-amber-300">
+                    {language === 'MM' ? 'အထည်ချိန် (g)' : 'Gross (g)'}
+                  </th>
+                  <th className="px-2.5 py-1.5 font-bold text-right text-purple-700 dark:text-purple-400">
+                    {language === 'MM' ? 'ကျောက်ချိန် (g)' : 'Gem (g)'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={14}
+                      className="px-2.5 py-6 text-center text-amber-700/60 dark:text-amber-400/60"
+                    >
+                      {language === 'MM' ? 'ဤအုပ်စုတွင် ရွှေအမျိုးအစား မရှိပါ' : 'No gold types in this group'}
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((cat, idx) => (
+                    <tr
+                      key={cat.key}
+                      className="hover:bg-amber-100/40 dark:hover:bg-amber-900/20 transition border-b border-amber-100 dark:border-amber-900/30 whitespace-nowrap"
+                    >
+                      <td className="px-2.5 py-2.5 font-mono text-amber-700/50 dark:text-amber-400/50">
+                        {idx + 1}
+                      </td>
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${cat.badgeClass}`}>
+                          {language === 'MM' ? cat.nameMm : cat.nameEn}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-gray-800 dark:text-gray-100">
+                        {cat.openingCount} {pcs}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-gray-800 dark:text-gray-100">
+                        {cat.openingGrossGrams.toFixed(3)} g
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
+                        {cat.openingGemGrams.toFixed(3)} g
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
+                        {cat.inCount} {pcs}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
+                        {cat.inGrossGrams.toFixed(3)} g
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
+                        {cat.inGemGrams.toFixed(3)} g
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-rose-700 dark:text-rose-400">
+                        {cat.outCount} {pcs}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-rose-700 dark:text-rose-400">
+                        {cat.outGrossGrams.toFixed(3)} g
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
+                        {cat.outGemGrams.toFixed(3)} g
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono font-extrabold text-amber-800 dark:text-amber-300">
+                        {cat.balanceCount} {pcs}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono font-extrabold text-amber-800 dark:text-amber-300">
+                        {cat.balanceGrossGrams.toFixed(3)} g
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-mono font-extrabold text-purple-700 dark:text-purple-400">
+                        {cat.balanceGemGrams.toFixed(3)} g
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="bg-amber-100/80 dark:bg-amber-950/50 border-t border-amber-200 dark:border-amber-800/40 font-bold whitespace-nowrap">
+                  <td className="px-2.5 py-2.5 text-amber-950 dark:text-amber-100" colSpan={2}>
+                    {language === 'MM' ? 'ကာလ စုစုပေါင်း' : 'Period total'}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-gray-800 dark:text-gray-100">
+                    {totals.openingCount} {pcs}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-gray-800 dark:text-gray-100">
+                    {totals.openingGrossGrams.toFixed(3)} g
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
+                    {totals.openingGemGrams.toFixed(3)} g
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
+                    {totals.inCount} {pcs}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
+                    {totals.inGrossGrams.toFixed(3)} g
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
+                    {totals.inGemGrams.toFixed(3)} g
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-rose-700 dark:text-rose-400">
+                    {totals.outCount} {pcs}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-rose-700 dark:text-rose-400">
+                    {totals.outGrossGrams.toFixed(3)} g
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
+                    {totals.outGemGrams.toFixed(3)} g
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-amber-800 dark:text-amber-300">
+                    {totals.balanceCount} {pcs}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-amber-800 dark:text-amber-300">
+                    {totals.balanceGrossGrams.toFixed(3)} g
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
+                    {totals.balanceGemGrams.toFixed(3)} g
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+
     return (
       <div className="space-y-6 pb-12">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-[#1A1A1A] p-4 sm:p-5 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-xs">
@@ -1814,214 +2107,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
 
-        {/* Daily / period movement summary by gold type */}
-        <div className="space-y-3">
-          <div className="rounded-xl bg-gradient-to-br from-amber-50 via-orange-50 to-yellow-50 dark:from-amber-950/40 dark:via-orange-950/30 dark:to-yellow-950/20 border border-amber-200 dark:border-amber-800/50 overflow-hidden shadow-xs">
-            <div className="px-3 py-2.5 border-b border-amber-200/80 dark:border-amber-800/40 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-amber-100/50 dark:bg-amber-950/30">
-              <div className="flex items-center gap-2">
-                <Scale className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                <span className="font-bold text-amber-950 dark:text-amber-100">
-                  {language === 'MM' ? 'ရွှေအမျိုးအစားအလိုက် အဝင်–အထွက်' : 'In–Out by gold type'}
-                </span>
-                <span className="font-mono text-amber-700/70 dark:text-amber-300/70">
-                  ({formatDate(inventoryDateSummary.from)} → {formatDate(inventoryDateSummary.to)})
-                </span>
-              </div>
-              <div className="font-mono text-amber-800 dark:text-amber-300 font-extrabold">
-                {language === 'MM' ? 'လက်ကျန်' : 'Balance'}:{' '}
-                {inventoryDateSummary.totals.balanceCount}{' '}
-                {language === 'MM' ? 'ခု' : 'pcs'} ·{' '}
-                {language === 'MM' ? 'အထည်' : 'Gross'}{' '}
-                {inventoryDateSummary.totals.balanceGrossGrams.toFixed(3)} g ·{' '}
-                {language === 'MM' ? 'ကျောက်' : 'Gem'}{' '}
-                {inventoryDateSummary.totals.balanceGemGrams.toFixed(3)} g
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <div className="relative min-w-[1020px]">
-                {/* Full-height continuous vertical lines (through ကာလစုစုပေါင်း) */}
-                {summaryVLines.map((x) => (
-                  <div
-                    key={x}
-                    aria-hidden
-                    className="pointer-events-none absolute top-0 bottom-0 z-10 w-px bg-amber-500 dark:bg-amber-400"
-                    style={{ left: x }}
-                  />
-                ))}
-                <table
-                  ref={summaryTableRef}
-                  className="w-full text-[11px] text-left border-collapse border border-amber-200 dark:border-amber-800/50"
-                >
-                  <thead>
-                    <tr className="bg-amber-100/70 dark:bg-amber-950/40 text-amber-900/80 dark:text-amber-200/80 border-b border-amber-200 dark:border-amber-800/40">
-                      <th className="px-2.5 py-2.5 font-bold w-10" rowSpan={2}>
-                        စဉ်
-                      </th>
-                      <th className="px-2.5 py-2.5 font-bold" rowSpan={2}>
-                        {language === 'MM' ? 'ရွှေအမျိုးအစား' : 'Gold Type'}
-                      </th>
-                      <th className="px-2.5 py-2 font-bold text-center" colSpan={3}>
-                        {language === 'MM' ? 'ဆိုင်ရှိ (မတိုင်မီ)' : 'Opening'}
-                      </th>
-                      <th
-                        className="px-2.5 py-2 font-bold text-center text-emerald-700 dark:text-emerald-400"
-                        colSpan={3}
-                      >
-                        {language === 'MM' ? 'အဝင်' : 'In'}
-                      </th>
-                      <th
-                        className="px-2.5 py-2 font-bold text-center text-rose-700 dark:text-rose-400"
-                        colSpan={3}
-                      >
-                        {language === 'MM' ? 'အထွက်' : 'Out'}
-                      </th>
-                      <th
-                        className="px-2.5 py-2 font-bold text-center text-amber-800 dark:text-amber-300"
-                        colSpan={3}
-                      >
-                        {language === 'MM' ? 'လက်ကျန်' : 'Balance'}
-                      </th>
-                    </tr>
-                    <tr className="bg-amber-100/50 dark:bg-amber-950/30 text-amber-900/70 dark:text-amber-200/70 border-b border-amber-200 dark:border-amber-800/40 whitespace-nowrap">
-                      <th className="px-2.5 py-1.5 font-bold text-right">
-                        {language === 'MM' ? 'အရေအတွက်' : 'Qty'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right">
-                        {language === 'MM' ? 'အထည်ချိန် (g)' : 'Gross (g)'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-purple-700 dark:text-purple-400">
-                        {language === 'MM' ? 'ကျောက်ချိန် (g)' : 'Gem (g)'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-emerald-700 dark:text-emerald-400">
-                        {language === 'MM' ? 'အရေအတွက်' : 'Qty'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-emerald-700 dark:text-emerald-400">
-                        {language === 'MM' ? 'အထည်ချိန် (g)' : 'Gross (g)'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-purple-700 dark:text-purple-400">
-                        {language === 'MM' ? 'ကျောက်ချိန် (g)' : 'Gem (g)'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-rose-700 dark:text-rose-400">
-                        {language === 'MM' ? 'အရေအတွက်' : 'Qty'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-rose-700 dark:text-rose-400">
-                        {language === 'MM' ? 'အထည်ချိန် (g)' : 'Gross (g)'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-purple-700 dark:text-purple-400">
-                        {language === 'MM' ? 'ကျောက်ချိန် (g)' : 'Gem (g)'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-amber-800 dark:text-amber-300">
-                        {language === 'MM' ? 'အရေအတွက်' : 'Qty'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-amber-800 dark:text-amber-300">
-                        {language === 'MM' ? 'အထည်ချိန် (g)' : 'Gross (g)'}
-                      </th>
-                      <th className="px-2.5 py-1.5 font-bold text-right text-purple-700 dark:text-purple-400">
-                        {language === 'MM' ? 'ကျောက်ချိန် (g)' : 'Gem (g)'}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {inventoryDateSummary.rows.map((cat, idx) => (
-                      <tr
-                        key={cat.key}
-                        className="hover:bg-amber-100/40 dark:hover:bg-amber-900/20 transition border-b border-amber-100 dark:border-amber-900/30 whitespace-nowrap"
-                      >
-                        <td className="px-2.5 py-2.5 font-mono text-amber-700/50 dark:text-amber-400/50">
-                          {idx + 1}
-                        </td>
-                        <td className="px-2.5 py-2.5 whitespace-nowrap">
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${cat.badgeClass}`}>
-                            {language === 'MM' ? cat.nameMm : cat.nameEn}
-                          </span>
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-gray-800 dark:text-gray-100">
-                          {cat.openingCount} {language === 'MM' ? 'ခု' : 'pcs'}
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-gray-800 dark:text-gray-100">
-                          {cat.openingGrossGrams.toFixed(3)} g
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
-                          {cat.openingGemGrams.toFixed(3)} g
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
-                          {cat.inCount} {language === 'MM' ? 'ခု' : 'pcs'}
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
-                          {cat.inGrossGrams.toFixed(3)} g
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
-                          {cat.inGemGrams.toFixed(3)} g
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-rose-700 dark:text-rose-400">
-                          {cat.outCount} {language === 'MM' ? 'ခု' : 'pcs'}
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-rose-700 dark:text-rose-400">
-                          {cat.outGrossGrams.toFixed(3)} g
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
-                          {cat.outGemGrams.toFixed(3)} g
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono font-extrabold text-amber-800 dark:text-amber-300">
-                          {cat.balanceCount} {language === 'MM' ? 'ခု' : 'pcs'}
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono font-extrabold text-amber-800 dark:text-amber-300">
-                          {cat.balanceGrossGrams.toFixed(3)} g
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right font-mono font-extrabold text-purple-700 dark:text-purple-400">
-                          {cat.balanceGemGrams.toFixed(3)} g
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-amber-100/80 dark:bg-amber-950/50 border-t border-amber-200 dark:border-amber-800/40 font-bold whitespace-nowrap">
-                      <td className="px-2.5 py-2.5 text-amber-950 dark:text-amber-100" colSpan={2}>
-                        {language === 'MM' ? 'ကာလ စုစုပေါင်း' : 'Period total'}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-gray-800 dark:text-gray-100">
-                        {inventoryDateSummary.totals.openingCount} {language === 'MM' ? 'ခု' : 'pcs'}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-gray-800 dark:text-gray-100">
-                        {inventoryDateSummary.totals.openingGrossGrams.toFixed(3)} g
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
-                        {inventoryDateSummary.totals.openingGemGrams.toFixed(3)} g
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
-                        {inventoryDateSummary.totals.inCount} {language === 'MM' ? 'ခု' : 'pcs'}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-emerald-700 dark:text-emerald-400">
-                        {inventoryDateSummary.totals.inGrossGrams.toFixed(3)} g
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
-                        {inventoryDateSummary.totals.inGemGrams.toFixed(3)} g
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-rose-700 dark:text-rose-400">
-                        {inventoryDateSummary.totals.outCount} {language === 'MM' ? 'ခု' : 'pcs'}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-rose-700 dark:text-rose-400">
-                        {inventoryDateSummary.totals.outGrossGrams.toFixed(3)} g
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
-                        {inventoryDateSummary.totals.outGemGrams.toFixed(3)} g
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-amber-800 dark:text-amber-300">
-                        {inventoryDateSummary.totals.balanceCount} {language === 'MM' ? 'ခု' : 'pcs'}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-amber-800 dark:text-amber-300">
-                        {inventoryDateSummary.totals.balanceGrossGrams.toFixed(3)} g
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-purple-700 dark:text-purple-400">
-                        {inventoryDateSummary.totals.balanceGemGrams.toFixed(3)} g
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-          </div>
+        <div className="space-y-4">
+          {renderOriginSummaryTable(
+            language === 'MM' ? 'မြန်မာရွှေ — အဝင်–အထွက်' : 'Myanmar Gold — In–Out',
+            inventorySummaryByOrigin.myanmar.rows,
+            inventorySummaryByOrigin.myanmar.totals,
+            myanmarSummaryTableRef,
+            myanmarSummaryVLines
+          )}
+          {renderOriginSummaryTable(
+            language === 'MM' ? 'ထိုင်းရွှေ — အဝင်–အထွက်' : 'Thai Gold — In–Out',
+            inventorySummaryByOrigin.thai.rows,
+            inventorySummaryByOrigin.thai.totals,
+            thaiSummaryTableRef,
+            thaiSummaryVLines
+          )}
         </div>
       </div>
     );
@@ -2045,34 +2145,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-col gap-2 w-full lg:w-auto">
-          <div className="flex flex-wrap gap-2 lg:justify-end">
-            <button
-              type="button"
-              onClick={async () => {
-                await api.revalueInventory();
-                await refreshData();
-              }}
-              className="px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-900 text-[#996515] dark:text-amber-300 text-xs font-bold hover:bg-amber-50 dark:hover:bg-amber-950/30 transition inline-flex items-center gap-1.5 whitespace-nowrap"
-              title={language === 'MM' ? 'နေ့စဉ်ဈေးဖြင့် စတော့တန်ဖိုး ပြန်တွက်မည်' : 'Revalue stock from live prices'}
-            >
-              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-              <span>{language === 'MM' ? 'ဈေးဖြင့် ပြန်တွက်' : 'Revalue'}</span>
-            </button>
+        <div className="flex flex-nowrap items-center gap-2 w-full lg:w-auto lg:justify-end overflow-x-auto">
+          <button
+            type="button"
+            onClick={async () => {
+              await api.revalueInventory();
+              await refreshData();
+            }}
+            className="px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-900 text-[#996515] dark:text-amber-300 text-xs font-bold hover:bg-amber-50 dark:hover:bg-amber-950/30 transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            title={language === 'MM' ? 'နေ့စဉ်ဈေးဖြင့် စတော့တန်ဖိုး ပြန်တွက်မည်' : 'Revalue stock from live prices'}
+          >
+            <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+            <span>{language === 'MM' ? 'ဈေးဖြင့် ပြန်တွက်' : 'Revalue'}</span>
+          </button>
 
-            <ExcelExportButton
-              language={language}
-              onClick={exportInventoryExcel}
-              disabled={inventoryListRows.length === 0}
-              className="!py-2 !rounded-xl !text-xs !whitespace-nowrap"
-            />
-          </div>
+          <ExcelExportButton
+            language={language}
+            onClick={exportInventoryExcel}
+            disabled={inventoryListRows.length === 0}
+            className="!py-2 !rounded-xl !text-xs !whitespace-nowrap shrink-0"
+          />
 
-          <div className="flex flex-wrap gap-2 lg:justify-end">
+          {inventoryGoldTab === 'MYANMAR' ? (
             <button
               type="button"
               onClick={() => openNewItemModal('MYANMAR')}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C5A059] text-white text-xs font-bold hover:opacity-95 transition shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C5A059] text-white text-xs font-bold hover:opacity-95 transition shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>
@@ -2081,10 +2179,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   : `Add ${getGoldOriginLabel('MYANMAR_GOLD')}`}
               </span>
             </button>
+          ) : (
             <button
               type="button"
               onClick={() => openNewItemModal('THAI')}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 text-white text-xs font-bold hover:opacity-95 transition shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 text-white text-xs font-bold hover:opacity-95 transition shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>
@@ -2093,7 +2192,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   : `Add ${getGoldOriginLabel('THAI_GOLD')}`}
               </span>
             </button>
-          </div>
+          )}
         </div>
 
       </div>

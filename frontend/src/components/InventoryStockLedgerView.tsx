@@ -92,11 +92,36 @@ function formatGramLabel(grams: number): string {
   return `${rounded} g`;
 }
 
+/** TH-P / Parking before TH-S / Second — used for alternating Thai rows per gram. */
+function thaiVariantRank(purityCode: string, labelMm: string, labelEn: string): number {
+  const blob = `${purityCode} ${labelMm} ${labelEn}`.toUpperCase().replace(/\s+/g, ' ');
+  if (
+    blob.includes('SECOND') ||
+    blob.includes('TH_SECOND') ||
+    blob.includes('TH-S') ||
+    blob.includes('TH_S') ||
+    /(^|[^A-Z0-9])THS([^A-Z0-9]|$)/.test(blob)
+  ) {
+    return 2;
+  }
+  if (
+    blob.includes('PARKING') ||
+    blob.includes('TH-P') ||
+    blob.includes('TH_P') ||
+    blob.includes('THAI_GOLD') ||
+    blob === 'TH' ||
+    /(^|[^A-Z0-9])THP([^A-Z0-9]|$)/.test(blob)
+  ) {
+    return 1;
+  }
+  return 50;
+}
+
 /**
  * Daily stock-on-hand ledger grouped by Product Category:
  * - Separate Nav Links for မြန်မာရွှေ (Myanmar Gold) and ထိုင်းရွှေ (Thai Gold)
  * - မြန်မာရွှေ: grouped by ပစ္စည်းအမျိုးအစား (Category) -> ရွှေရည် (Purity)
- * - ထိုင်းရွှေ: grouped by ပစ္စည်းအမျိုးအစား (Category) -> Gram ချိန် (Gram weight)
+ * - ထိုင်းရွှေ: Category -> Gram desc (ကြီး→ငယ်), TH-P then TH-S per gram
  * - Default date range: 7 days (today - 6 days -> today)
  */
 export const InventoryStockLedgerView: React.FC = () => {
@@ -422,7 +447,9 @@ export const InventoryStockLedgerView: React.FC = () => {
         const lbl = formatGramLabel(g);
         subLabelMm = `${pInfo.mm} · ${lbl}`;
         subLabelEn = `${pInfo.en} · ${lbl}`;
-        subSort = pInfo.sort * 1000 + g;
+        // Rank: Parking(TH-P)=1 before Second(TH-S)=2; used after gram desc sort
+        subSort =
+          thaiVariantRank(pInfo.code, pInfo.mm, pInfo.en) * 1000 + Number(pInfo.sort || 0);
         purityCode = pInfo.code;
         gramKey = gKey;
         gramValue = g;
@@ -508,10 +535,18 @@ export const InventoryStockLedgerView: React.FC = () => {
         }
       }
 
-      subRows.sort(
-        (a, b) =>
-          a.subSort - b.subSort || a.subLabelMm.localeCompare(b.subLabelMm)
-      );
+      subRows.sort((a, b) => {
+        if (targetTab === 'THAI') {
+          // Gram ကြီး → ငယ်, then TH-P / Parking then TH-S / Second (အလှည့်ကျ per gram)
+          if (b.gramValue !== a.gramValue) return b.gramValue - a.gramValue;
+          return (
+            a.subSort - b.subSort ||
+            a.purityCode.localeCompare(b.purityCode) ||
+            a.subLabelMm.localeCompare(b.subLabelMm)
+          );
+        }
+        return a.subSort - b.subSort || a.subLabelMm.localeCompare(b.subLabelMm);
+      });
 
       if (subRows.length > 0) {
         groups.push({
@@ -633,7 +668,7 @@ export const InventoryStockLedgerView: React.FC = () => {
         }
       });
     });
-    return Array.from(map.values()).sort((a, b) => a.grams - b.grams);
+    return Array.from(map.values()).sort((a, b) => b.grams - a.grams);
   }, [thaiGroups]);
 
   const activeGroups = useMemo((): CategoryGroup[] => {
