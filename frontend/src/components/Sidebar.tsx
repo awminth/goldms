@@ -389,18 +389,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="px-4 py-3.5 border-b border-line dark:border-gray-800/80 bg-panel dark:bg-[#161616]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className="shrink-0 rounded-xl bg-[#FAF8F2] p-1.5 ring-1 ring-[#D4AF37]/25 shadow-sm">
-                <img
-                  src={SOFTWARE_SIDEBAR_LOGO}
-                  alt={softwareName(language)}
-                  className={
-                    IS_MARCTOBER_BRAND
-                      ? 'h-11 w-11 object-contain object-center rounded-xl bg-white p-1 shadow-xs select-none'
-                      : 'h-11 w-11 object-contain object-center mix-blend-multiply select-none'
-                  }
-                />
-              </div>
-              <div className="min-w-0 flex-1 border-l border-[#D4AF37]/20 pl-3">
+              {!IS_MARCTOBER_BRAND && (
+                <div className="shrink-0 rounded-xl bg-[#FAF8F2] p-1.5 ring-1 ring-[#D4AF37]/25 shadow-sm">
+                  <img
+                    src={SOFTWARE_SIDEBAR_LOGO}
+                    alt={softwareName(language)}
+                    className="h-11 w-11 object-contain object-center mix-blend-multiply select-none"
+                  />
+                </div>
+              )}
+              <div
+                className={`min-w-0 flex-1 ${
+                  IS_MARCTOBER_BRAND ? '' : 'border-l border-[#D4AF37]/20 pl-3'
+                }`}
+              >
                 <p className="font-bold text-sm leading-tight text-[#996515] dark:text-[#E5C158] font-['Cinzel',serif] tracking-wide truncate">
                   {softwareName(language)}
                 </p>

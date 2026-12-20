@@ -60,23 +60,15 @@ export const LoginPage: React.FC = () => {
               <span>{softwareSystemName(language)}</span>
             </div>
 
-            <div className="mb-4 flex justify-start">
-              {IS_MARCTOBER_BRAND ? (
-                <div className="inline-flex items-center justify-center rounded-2xl bg-white/95 px-4 py-2.5 shadow-lg">
-                  <img
-                    src={SOFTWARE_LOGO}
-                    alt={softwareName(language)}
-                    className="h-16 sm:h-20 w-auto object-contain"
-                  />
-                </div>
-              ) : (
+            {!IS_MARCTOBER_BRAND && (
+              <div className="mb-4 flex justify-start">
                 <img
                   src={SOFTWARE_LOGO}
                   alt={softwareName(language)}
                   className="h-20 sm:h-24 w-auto object-contain drop-shadow-lg"
                 />
-              )}
-            </div>
+              </div>
+            )}
 
             <h1 className="text-3xl sm:text-4xl xl:text-5xl font-bold tracking-tight text-white mb-3 font-['Cinzel',serif]">
               {softwareName(language)}
