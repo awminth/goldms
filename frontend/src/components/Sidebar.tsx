@@ -30,7 +30,7 @@ import {
   WalletCards,
 } from 'lucide-react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
-import { SOFTWARE_SIDEBAR_LOGO, softwareName, softwareTagline } from '../branding';
+import { IS_MARCTOBER_BRAND, SOFTWARE_SIDEBAR_LOGO, softwareName, softwareTagline } from '../branding';
 
 interface SidebarProps {
   activeTab: ActiveTab;
@@ -393,7 +393,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <img
                   src={SOFTWARE_SIDEBAR_LOGO}
                   alt={softwareName(language)}
-                  className="h-11 w-11 object-contain object-center mix-blend-multiply select-none"
+                  className={
+                    IS_MARCTOBER_BRAND
+                      ? 'h-11 w-11 object-contain object-center rounded-xl bg-white p-1 shadow-xs select-none'
+                      : 'h-11 w-11 object-contain object-center mix-blend-multiply select-none'
+                  }
                 />
               </div>
               <div className="min-w-0 flex-1 border-l border-[#D4AF37]/20 pl-3">

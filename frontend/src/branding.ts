@@ -2,25 +2,49 @@
 export const WEBSITE_TITLE = 'Marctober Tech';
 export const WEBSITE_FAVICON = '/favicon.webp';
 
-/** Internal shop software branding — Shwe Pyae Hlaing */
-export const SOFTWARE_LOGO = '/brand/shwe-pyae-hlaing-logo.png';
-/** Sidebar / dark-panel logo (black background artwork) */
-export const SOFTWARE_SIDEBAR_LOGO = '/brand/shwe-pyae-hlaing-sidebar-logo.png';
+const envBrand = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_BRAND;
+export const IS_MARCTOBER_BRAND: boolean =
+  envBrand === 'marctober' ||
+  (typeof window !== 'undefined' && window.location.hostname.toLowerCase().includes('marctober.com'));
 
-export const SOFTWARE_NAME = {
-  en: 'Shwe Pyae Hlaing',
-  mm: 'ရွှေပြည့်လှိုင်',
-} as const;
+/** Internal shop software branding — switches automatically for goldms.marctober.com demo */
+export const SOFTWARE_LOGO = IS_MARCTOBER_BRAND
+  ? '/brand/marctober-logo.webp'
+  : '/brand/shwe-pyae-hlaing-logo.png';
+/** Sidebar / dark-panel logo */
+export const SOFTWARE_SIDEBAR_LOGO = IS_MARCTOBER_BRAND
+  ? '/brand/marctober-logo.webp'
+  : '/brand/shwe-pyae-hlaing-sidebar-logo.png';
 
-export const SOFTWARE_TAGLINE = {
-  en: 'Guaranteed Jewelry Gold Shop',
-  mm: 'အာမခံရတနာရွှေဆိုင်',
-} as const;
+export const SOFTWARE_NAME = IS_MARCTOBER_BRAND
+  ? ({
+      en: 'Marctober Tech',
+      mm: 'Marctober Tech',
+    } as const)
+  : ({
+      en: 'Shwe Pyae Hlaing',
+      mm: 'ရွှေပြည့်လှိုင်',
+    } as const);
 
-export const SOFTWARE_SYSTEM_NAME = {
-  en: 'Shwe Pyae Hlaing Gold MS',
-  mm: 'ရွှေပြည့်လှိုင် စီမံခန့်ခွဲမှုစနစ်',
-} as const;
+export const SOFTWARE_TAGLINE = IS_MARCTOBER_BRAND
+  ? ({
+      en: 'Gold & Jewelry Shop Management System',
+      mm: 'ရွှေဆိုင်နှင့် ရတနာလုပ်ငန်း စီမံခန့်ခွဲမှုစနစ်',
+    } as const)
+  : ({
+      en: 'Guaranteed Jewelry Gold Shop',
+      mm: 'အာမခံရတနာရွှေဆိုင်',
+    } as const);
+
+export const SOFTWARE_SYSTEM_NAME = IS_MARCTOBER_BRAND
+  ? ({
+      en: 'Marctober Gold MS',
+      mm: 'Marctober Gold MS',
+    } as const)
+  : ({
+      en: 'Shwe Pyae Hlaing Gold MS',
+      mm: 'ရွှေပြည့်လှိုင် စီမံခန့်ခွဲမှုစနစ်',
+    } as const);
 
 export function softwareName(language: 'MM' | 'EN'): string {
   return language === 'MM' ? SOFTWARE_NAME.mm : SOFTWARE_NAME.en;
