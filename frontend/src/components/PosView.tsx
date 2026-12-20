@@ -50,6 +50,7 @@ import {
   List,
   Check,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { ModalOverlay } from './ModalOverlay';
 import { NumberInput } from './NumberInput';
@@ -284,6 +285,7 @@ export const PosView: React.FC<Props> = ({ mode }) => {
   const [draftCustomerPhone, setDraftCustomerPhone] = useState('');
   const [draftCustomerAddress, setDraftCustomerAddress] = useState('');
   const [savingCustomer, setSavingCustomer] = useState(false);
+  const [completingSale, setCompletingSale] = useState(false);
 
   // Keep selected customer in sync after list refresh
   useEffect(() => {
@@ -780,6 +782,7 @@ export const PosView: React.FC<Props> = ({ mode }) => {
   const remainingCreditAmount = Math.max(0, totalSaleAmount - effectivePaidAmount);
 
   const handleCompleteSale = async () => {
+    if (completingSale) return;
     if (cartItems.length === 0) {
       void dialog.alert(language === 'MM' ? 'ရောင်းချမည့် ပစ္စည်းထည့်သွင်းပါ' : 'Please add items to sell');
       return;
@@ -830,78 +833,78 @@ export const PosView: React.FC<Props> = ({ mode }) => {
       return;
     }
 
-    let customerId = selectedCustomer?.id || '';
-    let customerName = selectedCustomer?.name || '';
-    let customerPhone = selectedCustomer?.phone || '';
-
-    if (!customerId) {
-      const name = draftCustomerName.trim();
-      if (!name) {
-        void dialog.alert(
-          language === 'MM'
-            ? 'ဖောက်သည် ရွေးပါ သို့မဟုတ် အမည် ထည့်ပါ'
-            : 'Select a customer or enter a name'
-        );
-        return;
-      }
-      const phone = draftCustomerPhone.trim() || 'N/A';
-      setSavingCustomer(true);
-      try {
-        const created = await addCustomer(
-          name,
-          phone,
-          draftCustomerAddress.trim() || '',
-          draftCustomerNrc.trim()
-        );
-        setSelectedCustomer(created);
-        customerId = created.id;
-        customerName = created.name;
-        customerPhone = created.phone;
-      } catch (err) {
-        void dialog.alert(
-          language === 'MM'
-            ? `ဖောက်သည် သိမ်းမရပါ: ${err instanceof Error ? err.message : String(err)}`
-            : `Could not save customer: ${err instanceof Error ? err.message : String(err)}`
-        );
-        setSavingCustomer(false);
-        return;
-      } finally {
-        setSavingCustomer(false);
-      }
-    }
-
-    // Persist sale in MMK (convert Baht cart via Header FX formula)
-    const itemsForApi =
-      thaiSaleCurrency === 'BAHT'
-        ? cartItems.map((item) =>
-            isThaiItem(item) ? bahtCartLineToMmk(item, shopSettings) : item
-          )
-        : cartItems.map((item) =>
-            isThaiItem(item)
-              ? {
-                  ...item,
-                  stone_price: 0,
-                  wastage_amount: 0,
-                  subtotal: Math.max(
-                    0,
-                    Number(item.gold_amount || 0) + Number(item.craftsmanship_fee || 0)
-                  ),
-                }
-              : item
-          );
-    const craftTotalApi = itemsForApi.reduce((s, i) => s + Number(i.craftsmanship_fee || 0), 0);
-    const stoneTotalApi = thaiSaleMode
-      ? 0
-      : itemsForApi.reduce((s, i) => s + Number(i.stone_price || 0), 0);
-    const subtotalApi = itemsForApi.reduce((s, i) => s + Number(i.subtotal || 0), 0);
-    const discountMmk =
-      thaiSaleCurrency === 'BAHT'
-        ? Math.round(bahtToMmk(Number(discountAmount || 0), thaiFxRates(shopSettings).bahtMmkRate))
-        : Number(discountAmount || 0);
-    const totalMmk = Math.max(0, subtotalApi - discountMmk);
-    const remainingMmk = 0;
-
+    setCompletingSale(true);
     try {
+      let customerId = selectedCustomer?.id || '';
+      let customerName = selectedCustomer?.name || '';
+      let customerPhone = selectedCustomer?.phone || '';
+
+      if (!customerId) {
+        const name = draftCustomerName.trim();
+        if (!name) {
+          void dialog.alert(
+            language === 'MM'
+              ? 'ဖောက်သည် ရွေးပါ သို့မဟုတ် အမည် ထည့်ပါ'
+              : 'Select a customer or enter a name'
+          );
+          return;
+        }
+        const phone = draftCustomerPhone.trim() || 'N/A';
+        setSavingCustomer(true);
+        try {
+          const created = await addCustomer(
+            name,
+            phone,
+            draftCustomerAddress.trim() || '',
+            draftCustomerNrc.trim()
+          );
+          setSelectedCustomer(created);
+          customerId = created.id;
+          customerName = created.name;
+          customerPhone = created.phone;
+        } catch (err) {
+          void dialog.alert(
+            language === 'MM'
+              ? `ဖောက်သည် သိမ်းမရပါ: ${err instanceof Error ? err.message : String(err)}`
+              : `Could not save customer: ${err instanceof Error ? err.message : String(err)}`
+          );
+          return;
+        } finally {
+          setSavingCustomer(false);
+        }
+      }
+
+      // Persist sale in MMK (convert Baht cart via Header FX formula)
+      const itemsForApi =
+        thaiSaleCurrency === 'BAHT'
+          ? cartItems.map((item) =>
+              isThaiItem(item) ? bahtCartLineToMmk(item, shopSettings) : item
+            )
+          : cartItems.map((item) =>
+              isThaiItem(item)
+                ? {
+                    ...item,
+                    stone_price: 0,
+                    wastage_amount: 0,
+                    subtotal: Math.max(
+                      0,
+                      Number(item.gold_amount || 0) + Number(item.craftsmanship_fee || 0)
+                    ),
+                  }
+                : item
+            );
+      const craftTotalApi = itemsForApi.reduce((s, i) => s + Number(i.craftsmanship_fee || 0), 0);
+      const stoneTotalApi = thaiSaleMode
+        ? 0
+        : itemsForApi.reduce((s, i) => s + Number(i.stone_price || 0), 0);
+      const subtotalApi = itemsForApi.reduce((s, i) => s + Number(i.subtotal || 0), 0);
+      const discountMmk =
+        thaiSaleCurrency === 'BAHT'
+          ? Math.round(bahtToMmk(Number(discountAmount || 0), thaiFxRates(shopSettings).bahtMmkRate))
+          : Number(discountAmount || 0);
+      const totalMmk = Math.max(0, subtotalApi - discountMmk);
+      const remainingMmk = 0;
+
       const newTxn = await createTransaction({
         invoice_no: generateInvoiceNo('INV'),
         customer_id: customerId,
@@ -944,6 +947,8 @@ export const PosView: React.FC<Props> = ({ mode }) => {
             ? 'အရောင်းစာရင်းသွင်းရာတွင် အမှားအယွင်းဖြစ်ပွားပါသည်'
             : 'Sale failed'
       );
+    } finally {
+      setCompletingSale(false);
     }
   };
 
@@ -2402,11 +2407,24 @@ export const PosView: React.FC<Props> = ({ mode }) => {
               <button
                 type="button"
                 onClick={() => void handleCompleteSale()}
-                disabled={cartItems.length === 0}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#C5A059] to-[#996515] disabled:opacity-40 text-white text-sm font-bold shadow-md flex items-center justify-center gap-2"
+                disabled={cartItems.length === 0 || completingSale || savingCustomer}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#C5A059] to-[#996515] disabled:opacity-60 text-white text-sm font-bold shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
-                <Printer className="w-4 h-4" />
-                {language === 'MM' ? 'အရောင်းပြီးစီး / ဘောင်ချာ' : 'Complete Sale & Print'}
+                {completingSale || savingCustomer ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>
+                      {language === 'MM' ? 'ဘောင်ချာ ထုတ်နေသည်...' : 'Completing sale...'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Printer className="w-4 h-4" />
+                    <span>
+                      {language === 'MM' ? 'အရောင်းပြီးစီး / ဘောင်ချာ' : 'Complete Sale & Print'}
+                    </span>
+                  </>
+                )}
               </button>
             </div>
           </section>

@@ -550,7 +550,8 @@ export const GoldShopProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const addCustomer = async (name: string, phone: string, address: string, nrc?: string) => {
     const customer = await api.addCustomer(name, phone, address, nrc);
-    await invalidateAndRefresh();
+    setCustomers((prev) => [customer, ...prev]);
+    void invalidateAndRefresh();
     return customer;
   };
 
@@ -567,7 +568,32 @@ export const GoldShopProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const createTransaction = async (txnData: Omit<Transaction, 'id' | 'created_at'>) => {
     const txn = await api.createTransaction(txnData);
-    await invalidateAndRefresh();
+    setTransactions((prev) => [txn, ...prev]);
+    const tType = String(txn.transaction_type || '').toUpperCase();
+    if (tType === 'SALE' || tType === 'SHOP_OUT' || tType === 'EXCHANGE') {
+      const nextStatus: InventoryItem['status'] = tType === 'SHOP_OUT' ? 'SHOP_OUT' : 'SOLD';
+      const outIds = new Set<string>();
+      const returnedIds = new Set<string>();
+      for (const line of txn.items || []) {
+        const iid = String(line.item_id || '').trim();
+        if (!iid) continue;
+        if (tType === 'EXCHANGE' && String(line.line_role || '').toUpperCase() === 'TRADE_IN') {
+          returnedIds.add(iid);
+        } else {
+          outIds.add(iid);
+        }
+      }
+      if (outIds.size > 0 || returnedIds.size > 0) {
+        setInventory((prev) =>
+          prev.map((inv) => {
+            if (outIds.has(inv.id)) return { ...inv, status: nextStatus };
+            if (returnedIds.has(inv.id)) return { ...inv, status: 'IN_STOCK' };
+            return inv;
+          })
+        );
+      }
+    }
+    void invalidateAndRefresh();
     return txn;
   };
 
