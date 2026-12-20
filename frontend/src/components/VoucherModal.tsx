@@ -329,6 +329,11 @@ export const VoucherModal: React.FC = () => {
     0
   );
   const thaiAmountsInBaht = isThaiSale && thaiSnapMax > 0 && thaiSnapMax < 500_000;
+  const isThaiSoldInBaht =
+    isThaiSale &&
+    (thaiAmountsInBaht ||
+      String(selectedVoucher.notes || '').includes('Thai sale priced in Baht'));
+  const showThaiMmkTotal = isThaiSale && !isThaiSoldInBaht;
   /** Per-item craft / stone for footer (0 when missing). Prefer line values, else inventory. */
   const itemFeeRows = (isExchange
     ? selectedVoucher.items.filter((i) => i.line_role !== 'TRADE_IN')
@@ -847,7 +852,12 @@ export const VoucherModal: React.FC = () => {
                             ဧည့်သည်ပြန်ရမည်
                           </td>
                           <td className="voucher-money border border-[#D4AF37]/35 px-2.5 py-1.5 text-right font-mono font-extrabold text-emerald-800 bg-emerald-50 whitespace-nowrap">
-                            {formatVoucherMoney(exchangeRefund)}
+                            <div>{formatVoucherMoney(exchangeRefund)}</div>
+                            {showThaiMmkTotal && (
+                              <div className="text-[11px] font-bold text-emerald-950 mt-0.5">
+                                {formatMMK(exchangeRefund)}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ) : exchangeCustomerPays > 0 ? (
@@ -856,7 +866,12 @@ export const VoucherModal: React.FC = () => {
                             ဧည့်သည်ပေးရမည်
                           </td>
                           <td className="voucher-money border border-[#D4AF37]/35 px-2.5 py-1.5 text-right font-mono font-extrabold text-[#996515] bg-[#FFF8E7] whitespace-nowrap">
-                            {formatVoucherMoney(exchangeCustomerPays)}
+                            <div>{formatVoucherMoney(exchangeCustomerPays)}</div>
+                            {showThaiMmkTotal && (
+                              <div className="text-[11px] font-bold text-[#1A1208] mt-0.5">
+                                {formatMMK(exchangeCustomerPays)}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ) : (
@@ -915,7 +930,12 @@ export const VoucherModal: React.FC = () => {
                           ကျသင့်ငွေ
                         </td>
                         <td className="voucher-money border border-[#D4AF37]/35 px-2.5 py-1.5 text-right font-mono font-extrabold text-[#996515] bg-[#FFF8E7] whitespace-nowrap">
-                          {formatVoucherMoney(selectedVoucher.total_amount)}
+                          <div>{formatVoucherMoney(selectedVoucher.total_amount)}</div>
+                          {showThaiMmkTotal && (
+                            <div className="text-[11px] font-bold text-[#1A1208] mt-0.5">
+                              {formatMMK(selectedVoucher.total_amount)}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     </>
